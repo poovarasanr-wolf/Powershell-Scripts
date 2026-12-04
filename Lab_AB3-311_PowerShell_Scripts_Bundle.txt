@@ -1,0 +1,345 @@
+================================================================================
+LAB AB3-311 POWERSHELL SCRIPT BUNDLE (AB3-311-01 to AB3-311-70)
+================================================================================
+Instructions:
+Copy each script block below between the START and END markers and save it as
+its corresponding .ps1 filename on your Main Admin PC (AB3-311-66).
+================================================================================
+
+
+################################################################################
+# FILE 1: 0-AdminPC-OneTime-Setup.ps1
+# Run ONCE in an Administrator PowerShell ISE console on your Main Admin PC
+################################################################################
+# --- START OF 0-AdminPC-OneTime-Setup.ps1 ---
+Set-Service -Name WinRM -StartupType Automatic
+Start-Service -Name WinRM
+Set-ExecutionPolicy -Scope LocalMachine -ExecutionPolicy RemoteSigned -Force
+
+winrm set winrm/config/client '@{TrustedHosts="AB3-311-*,172.16.9.*"}'
+
+$hostsPath = "$env:windir\System32\drivers\etc\hosts"
+Add-Content -Path $hostsPath -Value "`r`n172.16.9.71`tAB3-311-01"
+2..70 | ForEach-Object {
+    $pc = "AB3-311-{0:D2}" -f $_
+    Add-Content -Path $hostsPath -Value "172.16.9.$_`t$pc"
+}
+ipconfig /flushdns | Out-Null
+Write-Host "Admin PC setup complete!" -ForegroundColor Green
+# --- END OF 0-AdminPC-OneTime-Setup.ps1 ---
+
+
+################################################################################
+# FILE 2: 0B-Enable-WinRM-Clients.ps1
+# Run via PsExec (requires PsExec.exe in C:\Windows\System32) for new/re-imaged PCs
+################################################################################
+# --- START OF 0B-Enable-WinRM-Clients.ps1 ---
+1..70 | ForEach-Object {
+    $pc = "AB3-311-{0:D2}" -f $_
+    if ($pc -eq $env:COMPUTERNAME) { return }
+    if (-not (Test-Connection -ComputerName $pc -Count 1 -Quiet)) {
+        Write-Host "$pc : OFFLINE" -ForegroundColor DarkGray
+        return
+    }
+
+    Write-Host "Configuring WinRM & Firewall on $pc ..." -ForegroundColor Cyan
+    psexec.exe \\$pc -u "$pc\Admin" -p "smarts" -s -accepteula powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private -ErrorAction SilentlyContinue; Enable-PSRemoting -SkipNetworkProfileCheck -Force; if (Get-NetFirewallRule -Name 'WinRM-HTTP' -ErrorAction SilentlyContinue) { Set-NetFirewallRule -Name 'WinRM-HTTP' -Profile Any -Enabled True } else { New-NetFirewallRule -Name 'WinRM-HTTP' -DisplayName 'Windows Remote Management (HTTP-In)' -Enabled True -Direction Inbound -Protocol TCP -LocalPort 5985 -Profile Any -Action Allow }"
+}
+# --- END OF 0B-Enable-WinRM-Clients.ps1 ---
+
+
+################################################################################
+# FILE 3: Setup-Local-Student.ps1
+# Creates local 'student' account (password: student123) if missing, or enables it
+################################################################################
+# --- START OF Setup-Local-Student.ps1 ---
+$localPass   = ConvertTo-SecureString "smarts" -AsPlainText -Force
+$studentPass = ConvertTo-SecureString "student123" -AsPlainText -Force
+$allPCs = 1..70 | ForEach-Object { "AB3-311-{0:D2}" -f $_ } | Where-Object { $_ -ne $env:COMPUTERNAME }
+
+foreach ($pc in $allPCs) {
+    if (-not (Test-Connection -ComputerName $pc -Count 1 -Quiet)) {
+        Write-Host "$pc : OFFLINE" -ForegroundColor DarkGray
+        continue
+    }
+
+    $localCred = New-Object System.Management.Automation.PSCredential ("$pc\Admin", $localPass)
+    try {
+        $status = Invoke-Command -ComputerName $pc -ScriptBlock {
+            param($sPass)
+            $user = Get-LocalUser -Name "student" -ErrorAction SilentlyContinue
+            if (-not $user) {
+                New-LocalUser -Name "student" -Password $sPass -AccountNeverExpires -PasswordNeverExpires | Out-Null
+                Add-LocalGroupMember -Group "Users" -Member "student"
+                return "CREATED & ENABLED"
+            } else {
+                Enable-LocalUser -Name "student"
+                return "ENABLED"
+            }
+        } -ArgumentList $studentPass -Credential $localCred -Authentication Negotiate -ErrorAction Stop
+
+        Write-Host "$pc : $status" -ForegroundColor Green
+    }
+    catch {
+        Write-Host "$pc : ERROR ($($_.Exception.Message))" -ForegroundColor Red
+    }
+}
+# --- END OF Setup-Local-Student.ps1 ---
+
+
+################################################################################
+# FILE 4: 1-Enable-Student.ps1
+# Enables the local 'student' user account across all online PCs
+################################################################################
+# --- START OF 1-Enable-Student.ps1 ---
+$pass = ConvertTo-SecureString "smarts" -AsPlainText -Force
+$allPCs = 1..70 | ForEach-Object { "AB3-311-{0:D2}" -f $_ } | Where-Object { $_ -ne $env:COMPUTERNAME }
+
+foreach ($pc in $allPCs) {
+    if (-not (Test-Connection -ComputerName $pc -Count 1 -Quiet)) {
+        Write-Host "$pc : OFFLINE" -ForegroundColor DarkGray
+        continue
+    }
+
+    $cred = New-Object System.Management.Automation.PSCredential ("$pc\Admin", $pass)
+    try {
+        Invoke-Command -ComputerName $pc -ScriptBlock { Enable-LocalUser -Name "student" } -Credential $cred -Authentication Negotiate -ErrorAction Stop
+        Write-Host "$pc : ENABLED" -ForegroundColor Green
+    }
+    catch {
+        Write-Host "$pc : ERROR ($($_.Exception.Message))" -ForegroundColor Red
+    }
+}
+# --- END OF 1-Enable-Student.ps1 ---
+
+
+################################################################################
+# FILE 5: 2-Disable-Student.ps1
+# Disables the local 'student' user account across all online PCs
+################################################################################
+# --- START OF 2-Disable-Student.ps1 ---
+$pass = ConvertTo-SecureString "smarts" -AsPlainText -Force
+$allPCs = 1..70 | ForEach-Object { "AB3-311-{0:D2}" -f $_ } | Where-Object { $_ -ne $env:COMPUTERNAME }
+
+foreach ($pc in $allPCs) {
+    if (-not (Test-Connection -ComputerName $pc -Count 1 -Quiet)) {
+        Write-Host "$pc : OFFLINE" -ForegroundColor DarkGray
+        continue
+    }
+
+    $cred = New-Object System.Management.Automation.PSCredential ("$pc\Admin", $pass)
+    try {
+        Invoke-Command -ComputerName $pc -ScriptBlock { Disable-LocalUser -Name "student" } -Credential $cred -Authentication Negotiate -ErrorAction Stop
+        Write-Host "$pc : DISABLED" -ForegroundColor Yellow
+    }
+    catch {
+        Write-Host "$pc : ERROR ($($_.Exception.Message))" -ForegroundColor Red
+    }
+}
+# --- END OF 2-Disable-Student.ps1 ---
+
+
+################################################################################
+# FILE 6: 3-Verify-Student.ps1
+# Displays ENABLED / DISABLED / OFFLINE status for all 70 PCs
+################################################################################
+# --- START OF 3-Verify-Student.ps1 ---
+$pass = ConvertTo-SecureString "smarts" -AsPlainText -Force
+$allPCs = 1..70 | ForEach-Object { "AB3-311-{0:D2}" -f $_ } | Where-Object { $_ -ne $env:COMPUTERNAME }
+
+foreach ($pc in $allPCs) {
+    if (-not (Test-Connection -ComputerName $pc -Count 1 -Quiet)) {
+        Write-Host "$pc : OFFLINE" -ForegroundColor DarkGray
+        continue
+    }
+
+    $cred = New-Object System.Management.Automation.PSCredential ("$pc\Admin", $pass)
+    try {
+        $user = Invoke-Command -ComputerName $pc -ScriptBlock { Get-LocalUser -Name "student" } -Credential $cred -Authentication Negotiate -ErrorAction Stop
+        $status = if ($user.Enabled) { "ENABLED" } else { "DISABLED" }
+        Write-Host "$pc : $status" -ForegroundColor Green
+    }
+    catch {
+        Write-Host "$pc : ERROR ($($_.Exception.Message))" -ForegroundColor Red
+    }
+}
+# --- END OF 3-Verify-Student.ps1 ---
+
+
+################################################################################
+# FILE 7: Move-To-Workgroup-All.ps1
+# Moves all PCs from any domain (VITCC.AC / VITUCC.AC) into WORKGROUP & reboots
+################################################################################
+# --- START OF Move-To-Workgroup-All.ps1 ---
+$localPass = ConvertTo-SecureString "smarts" -AsPlainText -Force
+$allPCs = 1..70 | ForEach-Object { "AB3-311-{0:D2}" -f $_ } | Where-Object { $_ -ne $env:COMPUTERNAME }
+
+foreach ($pc in $allPCs) {
+    if (-not (Test-Connection -ComputerName $pc -Count 1 -Quiet)) {
+        Write-Host "$pc : OFFLINE" -ForegroundColor DarkGray
+        continue
+    }
+
+    $localCred = New-Object System.Management.Automation.PSCredential ("$pc\Admin", $localPass)
+    try {
+        $res = Invoke-Command -ComputerName $pc -ScriptBlock {
+            Get-NetConnectionProfile | Set-NetConnectionProfile -NetworkCategory Private -ErrorAction SilentlyContinue
+            if (Get-NetFirewallRule -Name "WinRM-HTTP" -ErrorAction SilentlyContinue) {
+                Set-NetFirewallRule -Name "WinRM-HTTP" -Profile Any -Enabled True
+            } else {
+                New-NetFirewallRule -Name "WinRM-HTTP" -DisplayName "Windows Remote Management (HTTP-In)" -Enabled True -Direction Inbound -Protocol TCP -LocalPort 5985 -Profile Any -Action Allow | Out-Null
+            }
+
+            $cs = Get-WmiObject -Class Win32_ComputerSystem
+            $oldDomain = $cs.Domain
+
+            if ($cs.PartOfDomain -eq $false -and $cs.Domain -eq "WORKGROUP") {
+                return "ALREADY IN WORKGROUP"
+            }
+            if ($cs.PartOfDomain -eq $true) {
+                $null = $cs.UnjoinDomainOrWorkgroup($null, $null, 0)
+            }
+            $wg = $cs.JoinDomainOrWorkgroup("WORKGROUP", $null, $null, $null, 0)
+
+            if ($wg.ReturnValue -eq 0) {
+                Restart-Computer -Force
+                return "CHANGED ($oldDomain -> WORKGROUP) & REBOOTING"
+            } else {
+                return "WMI ERROR: $($wg.ReturnValue)"
+            }
+        } -Credential $localCred -Authentication Negotiate -ErrorAction Stop
+
+        Write-Host "$pc : $res" -ForegroundColor Green
+    }
+    catch {
+        Write-Host "$pc : ERROR ($($_.Exception.Message))" -ForegroundColor Red
+    }
+}
+# --- END OF Move-To-Workgroup-All.ps1 ---
+
+
+################################################################################
+# FILE 8: Join-VITCC-Domain-All.ps1
+# Backup script: Moves all PCs from WORKGROUP back into VITCC.AC & reboots
+################################################################################
+# --- START OF Join-VITCC-Domain-All.ps1 ---
+$localPass = ConvertTo-SecureString "smarts" -AsPlainText -Force
+$allPCs = 1..70 | ForEach-Object { "AB3-311-{0:D2}" -f $_ } | Where-Object { $_ -ne $env:COMPUTERNAME }
+
+foreach ($pc in $allPCs) {
+    if (-not (Test-Connection -ComputerName $pc -Count 1 -Quiet)) {
+        Write-Host "$pc : OFFLINE" -ForegroundColor DarkGray
+        continue
+    }
+
+    $localCred = New-Object System.Management.Automation.PSCredential ("$pc\Admin", $localPass)
+    try {
+        $result = Invoke-Command -ComputerName $pc -ScriptBlock {
+            $cs = Get-WmiObject -Class Win32_ComputerSystem
+            if ($cs.PartOfDomain -eq $true -and $cs.Domain -eq "VITCC.AC") {
+                return "ALREADY ON VITCC.AC"
+            }
+            if (Get-NetFirewallRule -Name "WinRM-HTTP" -ErrorAction SilentlyContinue) {
+                Set-NetFirewallRule -Name "WinRM-HTTP" -Profile Any -Enabled True
+            }
+            if ($cs.PartOfDomain -eq $true) {
+                $null = $cs.UnjoinDomainOrWorkgroup($null, $null, 0)
+            }
+            $join = $cs.JoinDomainOrWorkgroup("VITCC.AC", "4GSEUfeuVqfv##", "VITCC.AC\domacc", $null, 3)
+
+            if ($join.ReturnValue -eq 0) {
+                Restart-Computer -Force
+                return "SUCCESS (Joined VITCC.AC & Rebooting)"
+            } else {
+                return "WMI ERROR CODE: $($join.ReturnValue)"
+            }
+        } -Credential $localCred -Authentication Negotiate -ErrorAction Stop
+
+        Write-Host "$pc : $result" -ForegroundColor Green
+    }
+    catch {
+        Write-Host "$pc : ERROR ($($_.Exception.Message))" -ForegroundColor Red
+    }
+}
+# --- END OF Join-VITCC-Domain-All.ps1 ---
+
+
+################################################################################
+# FILE 9: Verify-Domain-Status.ps1
+# Displays current Domain or WORKGROUP status across all 70 PCs
+################################################################################
+# --- START OF Verify-Domain-Status.ps1 ---
+$localPass = ConvertTo-SecureString "smarts" -AsPlainText -Force
+$allPCs = 1..70 | ForEach-Object { "AB3-311-{0:D2}" -f $_ } | Where-Object { $_ -ne $env:COMPUTERNAME }
+
+foreach ($pc in $allPCs) {
+    if (-not (Test-Connection -ComputerName $pc -Count 1 -Quiet)) {
+        Write-Host "$pc : OFFLINE" -ForegroundColor DarkGray
+        continue
+    }
+
+    $localCred = New-Object System.Management.Automation.PSCredential ("$pc\Admin", $localPass)
+    try {
+        $domain = Invoke-Command -ComputerName $pc -ScriptBlock {
+            (Get-CimInstance Win32_ComputerSystem).Domain
+        } -Credential $localCred -Authentication Negotiate -ErrorAction Stop
+
+        Write-Host "$pc : $domain" -ForegroundColor Green
+    }
+    catch {
+        Write-Host "$pc : ERROR ($($_.Exception.Message))" -ForegroundColor Red
+    }
+}
+# --- END OF Verify-Domain-Status.ps1 ---
+
+
+################################################################################
+# FILE 10: Clean-Student-All.ps1
+# Removes local 'student' account, registry profile, and C:\Users\student* folders
+################################################################################
+# --- START OF Clean-Student-All.ps1 ---
+$localPass = ConvertTo-SecureString "smarts" -AsPlainText -Force
+$allPCs = 1..70 | ForEach-Object { "AB3-311-{0:D2}" -f $_ } | Where-Object { $_ -ne $env:COMPUTERNAME }
+
+foreach ($pc in $allPCs) {
+    if (-not (Test-Connection -ComputerName $pc -Count 1 -Quiet)) {
+        Write-Host "$pc : OFFLINE" -ForegroundColor DarkGray
+        continue
+    }
+
+    $localCred = New-Object System.Management.Automation.PSCredential ("$pc\Admin", $localPass)
+    try {
+        $status = Invoke-Command -ComputerName $pc -ScriptBlock {
+            $msg = @()
+            $profiles = Get-CimInstance Win32_UserProfile | Where-Object { $_.LocalPath -like "C:\Users\student*" }
+            foreach ($p in $profiles) {
+                Remove-CimInstance -InputObject $p
+                $msg += "Profile Removed ($($p.LocalPath))"
+            }
+
+            $localUser = Get-LocalUser -Name "student" -ErrorAction SilentlyContinue
+            if ($localUser) {
+                Remove-LocalUser -Name "student"
+                $msg += "Local User Deleted"
+            }
+
+            $leftover = Get-ChildItem "C:\Users" -Filter "student*" -ErrorAction SilentlyContinue
+            foreach ($folder in $leftover) {
+                $path = $folder.FullName
+                takeown /F "$path" /R /D Y | Out-Null
+                icacls "$path" /grant Administrators:F /T /C /Q | Out-Null
+                cmd.exe /c "rd /s /q `"$path`""
+                $msg += "Folder Deleted ($path)"
+            }
+
+            if ($msg.Count -eq 0) { return "ALREADY CLEAN" }
+            return ($msg -join " | ")
+        } -Credential $localCred -Authentication Negotiate -ErrorAction Stop
+
+        Write-Host "$pc : $status" -ForegroundColor Green
+    }
+    catch {
+        Write-Host "$pc : ERROR ($($_.Exception.Message))" -ForegroundColor Red
+    }
+}
+# --- END OF Clean-Student-All.ps1 ---

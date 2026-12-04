@@ -1,0 +1,78 @@
+
+1. Trust All Lab Computers on Your Admin PC
+
+Run this once in your Administrator PowerShell window on your admin PC (AB3-311-66) so WinRM trusts all AB3-311-* machines without blocking them:
+powershell
+
+
+
+Set-Item WSMan:\localhost\Client\TrustedHosts -Value "AB3-311-*" -Force
+
+
+
+
+2. Enable student Across All 70 Systems (AB3-311-02 to AB3-311-71)
+
+Copy and paste this entire script into your Administrator PowerShell window on the admin PC:
+powershell
+
+
+
+
+
+$pass = ConvertTo-SecureString "smarts" -AsPlainText -Force
+
+2..71 | ForEach-Object {
+    $pc = "AB3-311-{0:D2}" -f $_
+    $cred = New-Object System.Management.Automation.PSCredential ("$pc\Admin", $pass)
+    
+    Write-Host "Checking $pc ..." -ForegroundColor Cyan
+    try {
+        Invoke-Command -ComputerName $pc -ScriptBlock { 
+            Enable-LocalUser -Name "student" 
+        } -Credential $cred -Authentication Negotiate -ErrorAction Stop
+        
+        Write-Host "[SUCCESS] Enabled 'student' on $pc" -ForegroundColor Green
+    }
+    catch {
+        Write-Host "[FAILED] $pc - $($_.Exception.Message)" -ForegroundColor Red
+    }
+}
+
+
+
+
+
+
+
+How This Works
+
+• Automatic Formatting: {0:D2} formats single digits with a leading zero (02, 03 ... 09) and keeps two digits as-is (10 ... 71).
+• Clear Status Output: Each PC prints in Green ([SUCCESS]) if enabled, or Red ([FAILED]) if the PC is powered off, offline, or still needs WinRM enabled.
+• Admin PC Note: When the loop reaches AB3-311-66 (your admin PC), it will either succeed or skip cleanly without interrupting the rest of the loop.
+
+3. Optional: Disable student on All 70 Systems Later
+
+Whenever you want to disable the student account across all 70 PCs again, run the exact same loop with Disable-LocalUser:
+powershell
+
+
+
+
+$pass = ConvertTo-SecureString "smarts" -AsPlainText -Force
+
+2..71 | ForEach-Object {
+    $pc = "AB3-311-{0:D2}" -f $_
+    $cred = New-Object System.Management.Automation.PSCredential ("$pc\Admin", $pass)
+    
+    try {
+        Invoke-Command -ComputerName $pc -ScriptBlock { 
+            Disable-LocalUser -Name "student" 
+        } -Credential $cred -Authentication Negotiate -ErrorAction Stop
+        
+        Write-Host "[DISABLED] 'student' on $pc" -ForegroundColor Yellow
+    }
+    catch {
+        Write-Host "[FAILED] $pc - $($_.Exception.Message)" -ForegroundColor Red
+    }
+}

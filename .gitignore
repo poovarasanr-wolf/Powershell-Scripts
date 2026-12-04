@@ -1,0 +1,57 @@
+# ===== Secrets & environment files =====
+.env
+.env.*
+*.env
+.env.local
+*.pfx
+*.key
+*.pem
+*.p12
+secrets.*
+*secret*
+credentials.*
+
+# ===== Dependencies =====
+node_modules/
+bower_components/
+vendor/
+packages/
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+
+# ===== Build / output files =====
+bin/
+obj/
+build/
+dist/
+out/
+target/
+*.dll
+*.exe
+*.pdb
+*.msi
+*.log
+*.tmp
+*.temp
+*.bak
+
+# ===== OS / editor generated files =====
+desktop.ini
+Thumbs.db
+ehthumbs.db
+.DS_Store
+*.swp
+*~
+.idea/
+.vscode/
+*.suo
+*.user
+
+# ===== Git / tooling =====
+*.orig
+*.rej
+*.patch
+coverage/

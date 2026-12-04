@@ -1,0 +1,108 @@
+================================================================================
+MANUAL GUIDE: HOW TO ENABLE WINDOWS REMOTE MANAGEMENT (WINRM)
+================================================================================
+
+OVERVIEW
+--------
+Windows Remote Management (WinRM) is Microsoft's implementation of the 
+WS-Management protocol, allowing administrators to remotely manage Windows 
+systems using PowerShell, Server Manager, or automation tools (such as Ansible).
+
+PREREQUISITES
+-------------
+1. Local Administrator privileges on the target Windows machine.
+2. Network profile set to Private or Domain (Public profiles block WinRM by 
+   default).
+3. PowerShell 3.0 or higher recommended.
+
+--------------------------------------------------------------------------------
+METHOD 1: QUICK CONFIGURATION (RECOMMENDED FOR MOST ENVIRONMENTS)
+--------------------------------------------------------------------------------
+1. Open PowerShell as Administrator:
+   - Press Win + X and select "Terminal (Admin)" or "Windows PowerShell (Admin)".
+
+2. Verify the current network profile:
+   Get-NetConnectionProfile
+
+   * If NetworkCategory is set to "Public", change it to "Private" (replace 
+     <InterfaceIndex> with the index shown in the output above):
+
+     Set-NetConnectionProfile -InterfaceIndex <InterfaceIndex> -NetworkCategory Private
+
+3. Run the WinRM quick configuration command:
+   Enable-PSRemoting -Force
+
+   What this command does:
+   - Starts the WinRM service and sets its startup type to Automatic.
+   - Creates a listener to accept requests on any IP address (HTTP port 5985).
+   - Enables a firewall exception for WS-Management communications.
+   - Registers all registered Windows PowerShell session configurations.
+
+4. (Optional) If you cannot change the network profile from Public to Private 
+   (e.g., on cloud VMs), run:
+
+   Enable-PSRemoting -SkipNetworkProfileCheck -Force
+
+--------------------------------------------------------------------------------
+METHOD 2: MANUAL STEP-BY-STEP CONFIGURATION (USING WINRM.CMD)
+--------------------------------------------------------------------------------
+If you prefer configuring components individually via Command Prompt (Admin):
+
+1. Start the WinRM service and set it to start automatically:
+   sc config winrm start= auto
+   net start winrm
+
+2. Run the native WinRM quickconfig utility:
+   winrm quickconfig -q
+
+3. (Optional) Configure TrustedHosts for Workgroup (Non-Domain) environments:
+   * Replace <Remote_IP_or_Hostname> with the client IP, or use * for all hosts 
+     (use * only in isolated/trusted lab networks):
+   winrm set winrm/config/client @{TrustedHosts="<Remote_IP_or_Hostname>"}
+
+   In PowerShell, the equivalent command is:
+   Set-Item WSMan:\localhost\Client\TrustedHosts -Value "<Remote_IP_or_Hostname>" -Force
+
+--------------------------------------------------------------------------------
+METHOD 3: CONFIGURING WINRM OVER HTTPS (PORT 5986 - SECURE)
+--------------------------------------------------------------------------------
+For encrypted communication over untrusted networks, configure an HTTPS listener:
+
+1. Create a self-signed certificate (or import one from your internal CA):
+   $cert = New-SelfSignedCertificate -DnsName $env:COMPUTERNAME -CertStoreLocation Cert:\LocalMachine\My
+
+2. Create the HTTPS listener using the certificate thumbprint:
+   New-Item -Path WSMan:\localhost\Listener -Transport HTTPS -Address * -CertificateThumbprint $cert.Thumbprint -Force
+
+3. Open TCP Port 5986 in Windows Defender Firewall:
+   New-NetFirewallRule -DisplayName "Windows Remote Management (HTTPS-In)" -Name "WinRM-HTTPS-In" -Profile Any -LocalPort 5986 -Protocol TCP -Action Allow
+
+--------------------------------------------------------------------------------
+VERIFICATION & TESTING
+--------------------------------------------------------------------------------
+1. Check WinRM service status:
+   Get-Service WinRM
+
+2. List active WinRM listeners:
+   winrm enumerate winrm/config/listener
+
+3. Test local WinRM connectivity:
+   Test-WSMan -ComputerName localhost
+
+4. Test remote connectivity from a management machine:
+   Test-WSMan -ComputerName <Target_IP_or_Hostname>
+   Enter-PSSession -ComputerName <Target_IP_or_Hostname> -Credential (Get-Credential)
+
+--------------------------------------------------------------------------------
+TROUBLESHOOTING NOTES
+--------------------------------------------------------------------------------
+- Default Ports: HTTP uses TCP 5985; HTTPS uses TCP 5986.
+- Workgroup Authentication: When connecting between non-domain machines, 
+  ensure both machines have the target added to TrustedHosts and that the 
+  local account has a non-blank password.
+- LocalAccountTokenFilterPolicy: For local administrator accounts in a 
+  workgroup, UAC remote restrictions may block access. To allow remote 
+  administrative access for local accounts:
+  New-ItemProperty -Name LocalAccountTokenFilterPolicy -Path HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System -PropertyType DWord -Value 1 -Force
+
+================================================================================
