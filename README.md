@@ -98,7 +98,7 @@ All scripts target machines either by hostname (`AB3-311-XX`) or by IP (`172.16.
 | Security / permissions | `icacls`, `takeown`, firewall rules (`New-NetFirewallRule`) |
 | Concurrency | PowerShell background jobs (`-AsJob`) and `runspacefactory` runspace pools |
 | Text/data | JSON (`ConvertFrom-Json`/`ConvertTo-Json`), UTF-8 encoding handling |
-| Platform | Windows 10/11 lab clients; admin PC `AB3-311-66` |
+| Platform | Windows 10/11 lab clients; admin PC `AB3-311-77` |
 
 No third-party programming language or package manager is required — only built-in Windows tooling plus PsExec for a few bootstrap scripts.
 
