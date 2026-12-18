@@ -5,7 +5,7 @@ $Cred = New-Object System.Management.Automation.PSCredential ($ClientUsername, $
 
 # 🌐 IP RANGE SETTINGS: Edit only these 3 lines
 $CommonIP    = "172.16.9"   # First 3 parts of the IP
-$StartNumber = 71           # Starting last number (e.g. 71 -> 172.16.9.71)
+$StartNumber = 1           # Starting last number (e.g. 71 -> 172.16.9.71)
 $EndNumber   = 71           # Ending last number   (e.g. 80 -> 172.16.9.80)
 # ==============================================================
 
