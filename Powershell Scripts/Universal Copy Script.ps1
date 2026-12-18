@@ -12,10 +12,11 @@ $SourcePath = "C:\Users\Shared Folder\AUBO"
 $DestinationPath = "C:\AUBO"               
 # ==============================================================
 
-$LabIPs = @()
-1..1 | ForEach-Object {
-    if ($_ -eq 1) { $LabIPs += "172.16.9.71" } else { $LabIPs += "172.16.9.$_" }
-}
+# 🌐 IP RANGE SETTINGS: Edit only these 3 lines
+$CommonIP    = "172.16.73"   # First 3 parts of the IP
+$StartNumber = 26          # Starting last number (e.g. 71 -> 172.16.9.71)
+$EndNumber   = 90           # Ending last number   (e.g. 80 -> 172.16.9.80)
+# ==============================================================
 
 Write-Host "Copying '$SourcePath' to across all online PCs..." -ForegroundColor Cyan
 
