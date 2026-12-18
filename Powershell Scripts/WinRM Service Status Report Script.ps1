@@ -3,11 +3,15 @@ $ClientPassword = "smarts"
 $SecurePass = ConvertTo-SecureString $ClientPassword -AsPlainText -Force
 $Cred = New-Object System.Management.Automation.PSCredential ($ClientUsername, $SecurePass)
 
-$LabIPs = @()
-1..71 | ForEach-Object {
-    if ($_ -eq 1) { $LabIPs += "172.16.9.71" } else { $LabIPs += "172.16.9.$_" }
-}
-$LabIPs = $LabIPs | Select-Object -Unique
+# 🌐 IP RANGE SETTINGS: Edit only these 3 lines
+$CommonIP    = "172.16.9"   # First 3 parts of the IP
+$StartNumber = 71           # Starting last number (e.g. 71 -> 172.16.9.71)
+$EndNumber   = 71           # Ending last number   (e.g. 80 -> 172.16.9.80)
+# ==============================================================
+
+$LabIPs = @($StartNumber..$EndNumber | ForEach-Object {
+    "$CommonIP.$_"
+})
 
 $Report = @()
 Write-Host "Checking WinRM service status across $($LabIPs.Count) lab PCs..." -ForegroundColor Cyan
